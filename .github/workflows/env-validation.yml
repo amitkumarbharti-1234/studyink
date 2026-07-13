@@ -1,0 +1,93 @@
+name: Environment Validation
+
+# Runs on every push / PR to ensure required env vars are present.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-env:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ github.workspace }}
+
+    steps:
+      # --------------------------------------------------------
+      # 1️⃣ Checkout repository
+      # --------------------------------------------------------
+      - uses: actions/checkout@v4
+
+      # --------------------------------------------------------
+      # 2️⃣ Load the example env file into a map for checking
+      # --------------------------------------------------------
+      - name: Read .env.example into map
+        id: envfile
+        run: |
+          declare -A envmap
+          while IFS='=' read -r key value; do
+            [[ -z "$key" || "$key" =~ ^# ]] && continue
+            envmap["$key"]="$value"
+          done < .env.example
+
+          echo "env_json=$(printf '%s\0' "${!envmap[@]}" "${envmap[@]}" | \
+            jq -Rs 'split("\u0000") | .[0:-1] | . as $a | reduce range(0; $a|length/2) as $i ({}; . + {($a[2*$i]): $a[2*$i+1]})')" \
+            >> $GITHUB_OUTPUT
+
+      # --------------------------------------------------------
+      # 3️⃣ Define the list of required variables (sync with code)
+      # --------------------------------------------------------
+      - name: Define required vars
+        id: required
+        run: |
+          cat <<'EOF' > required.txt
+          PORT
+          DATABASE_URL
+          REDIS_URL
+          CLOUDINARY_URL
+          JWT_SECRET
+          GOOGLE_OAUTH_CLIENT_ID
+          GOOGLE_OAUTH_CLIENT_SECRET
+          NEXT_PUBLIC_API_URL
+          EOF
+          echo "list=$(tr '\n' ' ' < required.txt)" >> $GITHUB_OUTPUT
+
+      # --------------------------------------------------------
+      # 4️⃣ Verify each required variable exists in the example file
+      # --------------------------------------------------------
+      - name: Validate variables exist
+        run: |
+          missing=()
+          for var in ${{ steps.required.outputs.list }}; do
+            if [[ -z "$(echo '${{ steps.envfile.outputs.env_json }}' | jq -r \"has(\"$var\")\")" ]] \
+               || [[ "$(echo '${{ steps.envfile.outputs.env_json }}' | jq -r \"has(\"$var\")\")" == "false" ]]; then
+              missing+=("$var")
+            fi
+          done
+
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "❌ Missing required env vars in .env.example: ${missing[*]}"
+            exit 1
+          else
+            echo "✅ All required variables are present in .env.example"
+          fi
+
+      # --------------------------------------------------------
+      # 5️⃣ (Optional) Lint the .env file format – ensure no spaces around '='
+      # --------------------------------------------------------
+      - name: Lint .env.example format
+        run: |
+          if grep -qE '^\s*[^#[:space:]=]+[[:space:]]*=[[:space:]]*' .env.example; then
+            echo "❌ .env.example contains spaces around '=' – clean them up."
+            exit 1
+          fi
+          echo "✅ .env.example format looks good."
+
+      # --------------------------------------------------------
+      # 6️⃣ Continue to CI (placeholder)
+      # --------------------------------------------------------
+      - name: Continue to CI (placeholder)
+        run: echo "✅ Environment validation passed – downstream jobs can run."
