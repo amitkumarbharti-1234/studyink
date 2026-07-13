@@ -1,0 +1,46 @@
+syntax = "proto3";
+package studyink;
+
+message Point {
+  float x = 1;       // canvas coordinates (0‑1 normalized)
+  float y = 2;
+  float pressure = 3; // 0‑1
+  uint32 timestamp = 4; // ms since epoch
+}
+
+enum ToolType { PEN = 0; HIGHLIGHTER = 1; ERASER = 2; }
+
+enum Color { BLACK = 0; BLUE = 1; RED = 2; GREEN = 3; }
+
+message Stroke {
+  string id = 1;            // UUID v4, generated on client
+  repeated Point points = 2; // ordered points
+  ToolType tool = 3;
+  Color color = 4;
+  float thickness = 5;      // dp
+  uint32 createdAt = 6;     // client time for conflict resolution
+}
+
+// Wrapper for transport (adds session metadata)
+message Envelope {
+  string sessionId = 1; // unique per device pairing
+  oneof payload {
+    Stroke stroke = 2;
+    StrokeAck ack = 3;
+    Presence presence = 4;
+    Heartbeat heartbeat = 5;
+    Control control = 6;
+  }
+}
+
+message StrokeAck { string strokeId = 1; bool success = 2; }
+
+message Presence { string userId = 1; bool online = 2; }
+
+message Heartbeat { uint32 ping = 1; }
+
+enum ControlType { PAIR_REQUEST = 0; PAIR_ACCEPT = 1; RECONNECT = 2; }
+message Control {
+  ControlType type = 1;
+  string payload = 2; // JSON for flexible fields (e.g., pairing token)
+}

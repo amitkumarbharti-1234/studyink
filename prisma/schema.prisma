@@ -1,0 +1,274 @@
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["orderByRelation"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum AuthProvider {
+  EMAIL
+  GOOGLE
+  APPLE
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum ConnectionType {
+  USB
+  WIFI
+}
+
+enum PenType {
+  FINGER
+  BALLPOINT
+  MARKER
+  CALLIGRAPHY
+}
+
+enum BackgroundType {
+  WHITE
+  LINES
+  GRID
+  DOTS
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  SUCCESS
+  ERROR
+}
+
+enum ExportFormat {
+  PDF
+  PNG
+  SVG
+}
+
+enum DeviceStatus {
+  ACTIVE
+  INACTIVE
+  DISCONNECTED
+}
+
+// ---------- Models ----------
+model User {
+  id            String      @id @default(uuid())
+  name          String?
+  email         String      @unique
+  passwordHash  String?
+  avatarUrl     String?
+  authProvider  AuthProvider
+  emailVerified Boolean     @default(false)
+  role          UserRole    @default(STUDENT)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  deletedAt     DateTime?
+
+  // Relations
+  refreshTokens RefreshToken[]
+  devices       Device[]
+  deviceSessions DeviceSession[]
+  notebooks     Notebook[]
+  settings      Settings?
+  notifications Notification[]
+  activityLogs  ActivityLog[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  // FKs
+  userId    String
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId  String?
+  device    Device? @relation(fields: [deviceId], references: [id])
+}
+
+model Device {
+  id               String   @id @default(uuid())
+  deviceId         String   @unique
+  deviceName       String?
+  manufacturer     String?
+  model            String?
+  androidVersion   String?
+  batteryLevel     Int?      // 0‑100
+  lastSeen         DateTime?
+  connectionType   ConnectionType
+  pairedAt         DateTime @default(now())
+  createdAt        DateTime @default(now())
+
+  // Relations
+  userId   String
+  user     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+  sessions DeviceSession[]
+}
+
+model DeviceSession {
+  id               String   @id @default(uuid())
+  sessionId        String   @unique
+  status           DeviceStatus @default(ACTIVE)
+  connectedAt      DateTime @default(now())
+  disconnectedAt   DateTime?
+  latencyMs        Int?
+  ipAddress        String?
+  createdAt        DateTime @default(now())
+
+  // FKs
+  deviceId String
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notebook {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  color       String? // HEX or HSL
+  coverImage  String? // S3 URL
+  archived    Boolean @default(false)
+  favorite    Boolean @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  // Relations
+  ownerId String
+  owner   User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  folders Folder[]
+  pages   Page[]
+}
+
+model Folder {
+  id          String   @id @default(uuid())
+  name        String
+  parentId    String?
+  notebookId  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Self‑relation for nesting
+  parent   Folder? @relation("FolderChildren", fields: [parentId], references: [id])
+  children Folder[] @relation("FolderChildren")
+
+  notebook Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  pages   Page[]
+}
+
+model Page {
+  id            String   @id @default(uuid())
+  number        Int      @default(0)
+  background    BackgroundType @default(WHITE)
+  widthPx       Int      @default(1920)
+  heightPx      Int      @default(1080)
+  zoomLevel     Float    @default(1.0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  deletedAt     DateTime?
+
+  // Relations
+  notebookId String
+  notebook   Notebook @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  folderId   String?
+  folder     Folder? @relation(fields: [folderId], references: [id])
+  strokes    Stroke[]
+  exports    ExportHistory[]
+}
+
+model Stroke {
+  id          String   @id @default(uuid())
+  pageId      String
+  page        Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  data        Json      // array of points with timestamps
+  penType     PenType   @default(FINGER)
+  color       String    // HEX
+  width       Float
+  pressure    Float?
+  createdAt   DateTime @default(now())
+}
+
+model ExportHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  pageId    String
+  format    ExportFormat
+  fileUrl   String   // S3 URL
+  sizeBytes Int
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+}
+
+model Settings {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  theme             Theme    @default(LIGHT)
+  language          String   @default("en")
+  autosaveInterval  Int      @default(30)
+  defaultPaper      BackgroundType @default(WHITE)
+  defaultPen        PenType  @default(FINGER)
+  preferredConn     ConnectionType @default(WIFI)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      NotificationType
+  payload   Json
+  read      Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ActivityLog {
+  id        String   @id @default(uuid())
+  userId    String
+  action    String
+  targetId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------- Indexes ----------
+@@index([email], on: User, name: "idx_user_email", type: BTree)
+@@index([role], on: User, name: "idx_user_role")
+@@index([userId], on: RefreshToken, name: "idx_refresh_user")
+@@index([userId], on: Device, name: "idx_device_user")
+@@index([deviceId], on: Device, name: "idx_device_hardware", type: BTree)
+@@index([deviceId], on: DeviceSession, name: "idx_session_device")
+@@index([ownerId], on: Notebook, name: "idx_notebook_owner")
+@@index([favorite], on: Notebook, name: "idx_notebook_favorite")
+@@index([archived], on: Notebook, name: "idx_notebook_archived")
+@@index([notebookId], on: Page, name: "idx_page_notebook")
+@@index([pageId], on: Stroke, name: "idx_stroke_page")
+@@index([createdAt], on: Stroke, name: "idx_stroke_created")
+@@index([userId], on: ExportHistory, name: "idx_export_user")
+@@index([pageId], on: ExportHistory, name: "idx_export_page")
